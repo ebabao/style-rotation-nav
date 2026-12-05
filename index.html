@@ -99,6 +99,7 @@
   .segment button:hover{color:var(--ink)}
   .segment button.on{background:#fff;color:var(--brand);font-weight:650;box-shadow:0 1px 5px rgba(20,30,60,.10)}
   .viewstats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);background:#fbfcff}
+  .viewstats.withbench{grid-template-columns:repeat(6,1fr)}
   .viewstats div{padding:11px 20px;border-right:1px solid var(--line)}
   .viewstats div:nth-child(4n){border-right:0}
   .viewstats span{display:block;color:var(--muted);font-size:11px}
@@ -406,6 +407,7 @@
         <div class="note">
           <strong>周期定义：</strong>日线为逐交易日回放点（<span id="barNote">—</span> 个交易日）；周 / 月 / 年线取对应周期内最后一个交易日。
           切换区间后，视图收益按区间首点重新归一化，回撤与最大回撤同步重算。
+          <strong>基准对比：</strong>橙色虚线为中证800（sh000906），与策略按同一交易日历对齐、同区间首点归一化；A股宽基与本策略（纳指/黄金/A股ETF/国债）成分不同，仅作相对参照，非业绩比较基准。
         </div>
       </div>
     </div>
@@ -686,15 +688,17 @@ function draw(elId, dates, vals, opt){
        <g class="grid">${grid}</g>
        <path d="${area}" fill="url(#g_${elId})"/>
        <path d="${d}" fill="none" stroke="${opt.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-       ${opt.extra?`<path d="${d2}" fill="none" stroke="${opt.extra.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`:""}
+       ${opt.extra?`<path d="${d2}" fill="none" stroke="${opt.extra.color}" stroke-width="1.8" stroke-dasharray="6 4" stroke-linejoin="round" stroke-linecap="round"/>`:""}
        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4" fill="${opt.color}" stroke="#fff" stroke-width="2"/>
+       ${opt.extra?`<circle cx="${X(vals.length-1).toFixed(1)}" cy="${Y(opt.extra.values[vals.length-1]).toFixed(1)}" r="4" fill="${opt.extra.color}" stroke="#fff" stroke-width="2"/>`:""}
        <g class="axis">${ax}${xt}</g>
        <line class="cross" id="cross_${elId}" y1="${PT}" y2="${PT+ph}"/>
        <circle class="marker" id="marker_${elId}" r="5" fill="${opt.color}"/>
+       ${opt.extra?`<circle class="marker" id="marker2_${elId}" r="5" fill="${opt.extra.color}"/>`:""}
        <rect id="hit_${elId}" x="${PL}" y="${PT}" width="${pw}" height="${ph}" fill="transparent"/>
      </svg><div class="tip" id="tip_${elId}"></div>`;
   const tip=$("#tip_"+elId), hit=$("#hit_"+elId);
-  const cross=$("#cross_"+elId), marker=$("#marker_"+elId);
+  const cross=$("#cross_"+elId), marker=$("#marker_"+elId), marker2=$("#marker2_"+elId);
   function show(ev){
     const box=hit.getBoundingClientRect(), eb=el.getBoundingClientRect();
     const vx=(ev.clientX-box.left)/box.width*pw;
@@ -703,7 +707,13 @@ function draw(elId, dates, vals, opt){
     const x=X(i), y=Y(vals[i]);
     cross.setAttribute("x1",x); cross.setAttribute("x2",x); cross.style.display="block";
     marker.setAttribute("cx",x); marker.setAttribute("cy",y); marker.style.display="block";
+    if(opt.extra&&marker2){ marker2.setAttribute("cx",x); marker2.setAttribute("cy",Y(opt.extra.values[i])); marker2.style.display="block"; }
     let extra="";
+    if(opt.extra){
+      const bv=opt.extra.values[i];
+      extra+=`<br><span class="muted">${opt.extra.label||"基准"}</span> ${fmt(bv,opt.unit,opt.extra.digits===undefined?opt.digits:opt.extra.digits)}`+
+             `　<span class="muted">超额</span> ${fmt(vals[i]-bv,"%",2)}`;
+    }
     if(opt.context){
       extra+=`<br><span class="muted">区间</span> ${fmt(opt.context.ret[i],"%",2)}`+
              `　<span class="muted">锚点累计</span> ${fmt(opt.context.anchor[i],"%",2)}`+
@@ -715,7 +725,7 @@ function draw(elId, dates, vals, opt){
     tip.style.left=Math.max(8,Math.min(ev.clientX-eb.left+12,el.clientWidth-tip.offsetWidth-8))+"px";
     tip.style.top=Math.max(8,ev.clientY-eb.top-62)+"px";
   }
-  function hide(){ tip.style.display="none"; cross.style.display="none"; marker.style.display="none"; }
+  function hide(){ tip.style.display="none"; cross.style.display="none"; marker.style.display="none"; if(marker2) marker2.style.display="none"; }
   hit.addEventListener("pointermove",ev=>{ if(ev.pointerType==="mouse"||ev.buttons) show(ev); });
   hit.addEventListener("pointerdown",show);
   hit.addEventListener("pointerleave",hide);
@@ -726,12 +736,22 @@ function localDrawdown(nav){
   let peak=-Infinity;
   return nav.map(v=>{ peak=Math.max(peak,v); return (v/peak-1)*100; });
 }
-function renderViewStats(nv,ix,retView,ddView,pos){
+function renderViewStats(nv,ix,retView,ddView,pos,benchOpt){
   const rangeRet=retView[retView.length-1];
   const maxDD=Math.min.apply(null,ddView), lastPos=pos[pos.length-1]*100;
+  let benchHtml="";
+  if(benchOpt&&benchOpt.values&&benchOpt.values.length){
+    const bRet=benchOpt.values[benchOpt.values.length-1], excess=rangeRet-bRet;
+    $("#viewStats").classList.add("withbench");
+    benchHtml=`<div><span>中证800 区间涨幅</span><b style="color:#e8710a">${fmt(bRet,"%",2)}</b></div>`+
+      `<div><span>超额 vs 中证800</span><b class="${cls(excess)}">${fmt(excess,"%",2)}</b></div>`;
+  }else{
+    $("#viewStats").classList.remove("withbench");
+  }
   $("#viewStats").innerHTML=
-    `<div><span>当前视图涨幅（按首点归一化）</span><b class="${cls(rangeRet)}">${fmt(rangeRet,"%",2)}</b></div>
-     <div><span>视图内最大回撤</span><b class="down">${fmt(maxDD,"%",2)}</b></div>
+    `<div><span>当前视图涨幅（按首点归一化）</span><b class="${cls(rangeRet)}">${fmt(rangeRet,"%",2)}</b></div>`+
+    benchHtml+
+    `<div><span>视图内最大回撤</span><b class="down">${fmt(maxDD,"%",2)}</b></div>
      <div><span>最新股票仓位</span><b>${fmtPlain(lastPos,"%",1)}</b></div>
      <div><span>聚合后数据点</span><b>${ix.length}</b></div>`;
   $("#chartMeta").textContent=`${GNAME[S.gran]} · ${RNAME[S.range]} · ${ix.length} 点 · 截至 ${nv.dates[ix[ix.length-1]]}`;
@@ -743,8 +763,20 @@ function drawAll(){
   const dates=pick(nv.dates,ix), nav=pick(nv.nav,ix), anchor=pick(nv.ret,ix), pos=pick(nv.position,ix);
   const retView=nav.map(v=>(v/nav[0]-1)*100), ddView=localDrawdown(nav);
   const ctx={ret:retView,anchor,dd:ddView,pos};
-  renderViewStats(nv,ix,retView,ddView,pos);
-  draw("c_eq",dates,retView,{color:"#d93025",label:"区间累计收益",unit:"%",digits:2,zeroBase:true,context:ctx});
+  // 中证800基准：按同一 ix 对齐，区间首点归一化到 0%（与策略同口径）
+  let benchOpt=null;
+  if(S.bench&&S.bench.csi800_nav&&S.bench.dates){
+    const bmap=new Map();
+    for(let k=0;k<S.bench.dates.length;k++) bmap.set(S.bench.dates[k],S.bench.csi800_nav[k]);
+    const bnav=dates.map(d=>bmap.get(d)).filter(v=>v!=null);
+    if(bnav.length===dates.length&&bnav.length>1){
+      const bret=bnav.map(v=>(v/bnav[0]-1)*100);
+      benchOpt={values:bret,color:"#e8710a",label:"中证800",digits:2};
+    }
+  }
+  renderViewStats(nv,ix,retView,ddView,pos,benchOpt);
+  draw("c_eq",dates,retView,{color:"#d93025",label:"策略区间累计收益",unit:"%",digits:2,zeroBase:true,context:ctx,extra:benchOpt,
+    legend:[{color:"#d93025",label:"策略净值"},{color:"#e8710a",label:"中证800基准"}]});
   draw("c_dd",dates,ddView,{color:"#0f9d58",label:"区间回撤",unit:"%",digits:2,ceilingZero:true,context:ctx});
   draw("c_pos",dates,pos.map(v=>v*100),{color:"#2563eb",label:"股票仓位",unit:"%",digits:1,zeroBase:true,maxCap:100,context:ctx});
 }
@@ -895,12 +927,13 @@ window.addEventListener("resize",()=>{ clearTimeout(rt); rt=setTimeout(()=>{draw
 
 (async function boot(){
   try{
-    const [nv,sg,mt]=await Promise.all([
+    const [nv,sg,mt,bm]=await Promise.all([
       getJSON("./data/nav.json"),
       getJSON("./data/signal.json").catch(()=>null),
-      getJSON("./data/meta.json").catch(()=>null)
+      getJSON("./data/meta.json").catch(()=>null),
+      getJSON("./data/benchmark.json").catch(()=>null)
     ]);
-    S.nav=nv; S.sig=sg||nv.signal; S.meta=mt;
+    S.nav=nv; S.sig=sg||nv.signal; S.meta=mt; S.bench=bm;
     readURL();
     render();
     const h=location.hash.replace("#","");
